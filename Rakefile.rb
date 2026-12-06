@@ -2,24 +2,31 @@
 
 Rake::FileUtilsExt.verbose(false)
 
+## Build settings
+# -c 8- for insecure HTTP URLs
+base_url = `yq '.url += .baseurl' _config.yml | grep -E '^url:' | cut -d ' ' -f 2 | cut -c 9- | tr -d '\n'`
+if base_url == ''
+  puts 'Error: base_url cannot be determined'
+  exit!(1)
+end
+
 ## Deployment settings
 gemspec = File.absolute_path(File.basename(File.dirname(__FILE__)) + ".gemspec")
 artefact = Gem::Specification::load(gemspec).name
 version = Gem::Specification::load(gemspec).version
-domain = "#{artefact}.michaelnordmeyer.com"
 log_path = '/var/log/nginx'
 nginx_user = 'nginx'
 nginx_group = 'adm'
 ssh_host = 'michaelnordmeyer.com'
 ssh_port = 1111
 ssh_user = 'root'
-ssh_path = "/srv/http/#{domain}/"
+ssh_path = "/srv/http/#{base_url}/"
 
 task :default => ["build"]
 
 desc 'Beautifies kramdown output'
 task :beautify do
-  puts "==> Beautifying #{domain} kramdown output..."
+  puts "==> Beautifying #{base_url}'s kramdown output..."
   sh "for file in _site/*.html _site/**/*.html; do sed -i '' -E 's,<((br|hr|img|link|meta).*) />,<\\1>,g' ${file}; done"
   sh "for file in _site/*.html _site/**/*.html; do sed -i '' -E 's/ class=\"footnotes?\"//g' ${file}; done"
   sh "for file in _site/*.html _site/**/*.html; do sed -i '' -E 's/ class=\"reversefootnote\"//g' ${file}; done"
@@ -27,28 +34,28 @@ end
 
 desc 'Builds the site for deployment'
 task :build do
-  puts "==> Building #{domain}..."
+  puts "==> Building #{base_url}..."
   sh 'JEKYLL_ENV="production" bundle exec jekyll build'
   Rake::Task[:beautify].invoke
 end
 
 desc 'Serves the site locally'
 task :serve do
-  puts "==> Building and serving #{domain} locally..."
+  puts "==> Building and serving #{base_url} locally..."
   sh 'bundle exec jekyll serve'
 end
 
 desc 'Builds the robots.txt'
 task :robotstxt do
-  puts "==> Building #{domain} robots.txt..."
-  sh "printf 'Sitemap: https://#{domain}/sitemap.xml\\n\\n' > robots.txt"
-  sh "printf 'User-agent: *\\nDisallow: /\\n' >> robots.txt"
+  puts "==> Building #{base_url}'s robots.txt..."
+  sh "printf 'Sitemap: https://#{base_url}/sitemap.xml\\n\\n' > robots.txt"
+  sh 'cat ../robots.txt >> robots.txt'
 end
 
 desc 'Syncs the content of ./_site to the server via rsync'
 task :rsync do
-  puts "==> Rsyncing #{domain}'s content to SSH host #{ssh_host}"
-  sh "ssh -p #{ssh_port} #{ssh_user}@#{ssh_host} 'touch #{log_path}/#{domain}.log && chown #{nginx_user}:#{nginx_group} #{log_path}/#{domain}.log'"
+  puts "==> Rsyncing #{base_url}'s content to SSH host #{ssh_host}"
+  sh "ssh -p #{ssh_port} #{ssh_user}@#{ssh_host} 'touch #{log_path}/#{base_url}.log && chown #{nginx_user}:#{nginx_group} #{log_path}/#{base_url}.log'"
   sh "rsync -e 'ssh -p #{ssh_port}' -vcrlptDShP --delete \
     --rsync-path 'sudo -u #{ssh_user} rsync' --chmod=Du=rwx,Dgo=rx,Fu=rw,Fgo=r \
     --exclude=.DS_Store \
@@ -62,36 +69,36 @@ end
 
 desc 'Copies robots.txt to the server via scp'
 task :scprobotstxt do
-  puts "==> Scp'ing #{domain} robots.txt to SSH host #{ssh_host}"
+  puts "==> Scp'ing #{base_url}'s robots.txt to SSH host #{ssh_host}"
   sh "scp -P #{ssh_port} robots.txt #{ssh_user}@#{ssh_host}:#{ssh_path}"
 end
 
 desc 'Compresses the site via SSH'
 task :compress do
-  puts "==> Compressing #{domain} via SSH..."
+  puts "==> Compressing #{base_url} via SSH..."
   # sh "ssh -p #{ssh_port} #{ssh_user}@#{ssh_host} 'for file in $(find #{ssh_path} -type f -size +1100c -regex \".*\\.\\(css\\|map\\|html\\|js\\|json\\|svg\\|txt\\|xml\\)$\"); do printf . && gzip -kf -9 \"${file}\" && brotli -kf -q 9 \"${file}\"; done; echo'"
   sh "ssh -p #{ssh_port} #{ssh_user}@#{ssh_host} 'for file in $(find #{ssh_path} -type f -size +1100c -regex \".*\\.\\(css\\|map\\|html\\|js\\|json\\|svg\\|txt\\|xml\\)$\"); do printf . && gzip -kf -9 \"${file}\"; done; echo'"
 end
 
 desc 'Compresses robots.txt via SSH'
 task :compressrobotstxt do
-  puts "==> Compressing #{domain} robots.txt via SSH..."
+  puts "==> Compressing #{base_url}'s robots.txt via SSH..."
   # sh "ssh -p #{ssh_port} #{ssh_user}@#{ssh_host} 'gzip -kf -9 #{ssh_path}robots.txt && brotli -kf -q 9 #{ssh_path}robots.txt'"
   sh "ssh -p #{ssh_port} #{ssh_user}@#{ssh_host} 'gzip -kf -9 #{ssh_path}robots.txt'"
 end
 
 desc 'Builds and deploys the site'
 task :deploy do
-  puts "==> Building and deploying #{domain}..."
-  Rake::Task[:build].invoke
+  puts "==> Building and deploying #{base_url}..."
   Rake::Task[:robotstxt].invoke
+  Rake::Task[:build].invoke
   Rake::Task[:rsync].invoke
   Rake::Task[:compress].invoke
 end
 
 desc 'Builds and deploys the robots.txt'
 task :deployrobotstxt do
-  puts "==> Building and deploying #{domain} robots.txt..."
+  puts "==> Building and deploying #{base_url}'s robots.txt..."
   Rake::Task[:robotstxt].invoke
   Rake::Task[:scprobotstxt].invoke
   Rake::Task[:compressrobotstxt].invoke
@@ -99,7 +106,7 @@ end
 
 desc 'Cleans the source dir'
 task :clean do
-  puts "==> Cleaning #{domain}..."
+  puts "==> Cleaning #{base_url}..."
   sh 'bundle exec jekyll clean'
 end
 
